@@ -54,7 +54,7 @@ The restart needs root, so the *pgaweb* user is allowed that one command and not
 `/etc/sudoers.d/pgaweb-deploy` (edit with `visudo -f`):
 
 ```
-pgaweb ALL=(root) NOPASSWD: /usr/bin/systemctl restart uwsgi varnishd
+pgaweb ALL=(root) NOPASSWD: /usr/bin/systemctl restart uwsgi varnish
 ```
 
 The workflow uses its own key pair rather than the publishing key, so that each key does one thing. Generate it on the

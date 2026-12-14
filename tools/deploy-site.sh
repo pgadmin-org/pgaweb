@@ -17,7 +17,7 @@
 # It does by hand what used to be done interactively:
 #
 #   sudo su - pgaweb; cd /var/www/pgaweb; git pull; npm run build
-#   sudo systemctl restart uwsgi varnishd
+#   sudo systemctl restart uwsgi varnish
 #
 # plus the database migrations, which that sequence used to leave out.
 
@@ -95,6 +95,6 @@ if changed requirements.txt; then
 fi
 
 # Allowed by exactly one line in /etc/sudoers.d/pgaweb-deploy.
-sudo -n /usr/bin/systemctl restart uwsgi varnishd
+sudo -n /usr/bin/systemctl restart uwsgi varnish
 
 echo "Deployed ${NEW}."
