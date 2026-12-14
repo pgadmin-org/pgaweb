@@ -43,33 +43,40 @@ system package; if `requirements.txt` changes, it raises a warning on the workfl
 The migrations run as *pgaweb* with the site's own database settings, so that role must be able to alter the site's
 tables, which it needs to own.
 
-The installed copy lives outside the checkout, so that a commit cannot change the steps that deploy it. To install or
-update it, as root on the web server:
+### Setting it up
 
-```sh
-install -m 755 /var/www/pgaweb/tools/deploy-site.sh /usr/local/sbin/pgaweb-deploy
-```
+The installed copy of the script lives outside the checkout, so that a commit cannot change the steps that deploy it,
+and the workflow uses its own key pair rather than the publishing key, so that each key does one thing. In order:
 
-The restart needs root, so the *pgaweb* user is allowed that one command and nothing else, in
-`/etc/sudoers.d/pgaweb-deploy` (edit with `visudo -f`):
+1. On the web server, as root, install the script, and again whenever it changes:
 
-```
-pgaweb ALL=(root) NOPASSWD: /usr/bin/systemctl restart uwsgi varnish
-```
+   ```sh
+   install -m 755 /var/www/pgaweb/tools/deploy-site.sh /usr/local/sbin/pgaweb-deploy
+   ```
 
-The workflow uses its own key pair rather than the publishing key, so that each key does one thing. Generate it on the
-publishing runner, as the runner's user, with no passphrase, at `~/.ssh/pgaweb-deploy` (or set the `DEPLOY_SSH_KEY`
-repository variable to wherever it is), and add the public half to `~pgaweb/.ssh/authorized_keys`:
+2. On the web server, allow the *pgaweb* user the restart, which needs root, and nothing else, in
+   `/etc/sudoers.d/pgaweb-deploy` (edit with `visudo -f`):
 
-```
-restrict,command="/usr/local/sbin/pgaweb-deploy" ssh-ed25519 <...DEPLOY-KEY...> pgaweb-deploy@runner
-```
+   ```
+   pgaweb ALL=(root) NOPASSWD: /usr/bin/systemctl restart uwsgi varnish
+   ```
 
-In the repository settings:
+3. On the publishing runner, as the runner's user, generate the key pair with no passphrase:
 
-* set the `DEPLOY_SSH_TARGET` variable to `pgaweb@<web server>`;
-* create the `website` environment, with a required reviewer and deployment branches limited to `main`;
-* allow the repository to use the runner group that holds the `publish` runner, limited to
-  `pgadmin-org/pgaweb/.github/workflows/deploy.yml@refs/heads/main`.
+   ```sh
+   ssh-keygen -t ed25519 -N '' -C 'pgaweb-publish@runner' -f ~/.ssh/pgaweb-publish
+   ```
 
-The runner checks the web server's host key strictly, so its `known_hosts` must already hold it.
+   The runner checks the web server's host key strictly, so make sure its `known_hosts` holds it.
+
+4. On the web server, add the public half to `~pgaweb/.ssh/authorized_keys`:
+
+   ```
+   restrict,command="/usr/local/sbin/pgaweb-deploy" ssh-ed25519 <...PUBLIC-KEY...> pgaweb-publish@runner
+   ```
+
+5. In the repository settings, create the `website` environment, with a required reviewer and deployment branches
+   limited to `main`, and give it these variables:
+
+   * `DEPLOY_SSH_TARGET`: `pgaweb@<web server>`;
+   * `DEPLOY_SSH_KEY`: the private key's path on the runner, which can be left unset if it is `~/.ssh/pgaweb-publish`.
