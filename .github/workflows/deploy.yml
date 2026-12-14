@@ -5,15 +5,20 @@
 # there, only ask for it to run. It deploys whatever is on origin/main at the
 # time, so dispatch it after the Build workflow has passed on main.
 #
-# Who can run it is controlled in three places, none of them in this file:
+# Who can run it is controlled in two places, neither of them in this file:
 #
 #   * workflow_dispatch needs write access to the repository;
 #   * the 'website' environment should require a reviewer and allow only the
-#     main branch, so a dispatch waits for approval;
-#   * the runner group holding the publishing runner should allow only this
-#     workflow on main, because the key is a file on the runner rather than an
-#     environment secret, and so is readable by any job that lands there,
-#     including one from a pull request that adds its own workflow.
+#     main branch, so a dispatch waits for approval.
+#
+# Neither of those covers the key. The publishing runner is registered to this
+# repository alone, so no other repository's jobs reach it, but there is no
+# runner group to restrict it further: any workflow here whose runs-on matches
+# can land on it, including one added on a branch by anyone with write access,
+# or one in a pull request once its run has been approved. The key is a file on
+# the runner rather than an environment secret, so such a job can read it.
+# What makes that tolerable is the forced command on the server, which means
+# the key can only ever ask for origin/main to be deployed.
 
 name: Deploy
 
@@ -38,7 +43,7 @@ jobs:
       - name: Deploy
         env:
           TARGET: ${{ vars.DEPLOY_SSH_TARGET }}
-          DEPLOY_KEY: ${{ vars.DEPLOY_SSH_KEY || '~/.ssh/pgaweb-deploy' }}
+          DEPLOY_KEY: ${{ vars.DEPLOY_SSH_KEY || '~/.ssh/pgaweb-publish' }}
         run: |
           set -euo pipefail
           [ -n "${TARGET}" ] || { echo "DEPLOY_SSH_TARGET is not set." >&2; exit 1; }
