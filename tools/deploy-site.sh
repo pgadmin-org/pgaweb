@@ -18,11 +18,15 @@
 #
 #   sudo su - pgaweb; cd /var/www/pgaweb; git pull; npm run build
 #   sudo systemctl restart uwsgi varnishd
+#
+# plus the database migrations, which that sequence used to leave out.
 
 set -euo pipefail
 
 SITE_ROOT=/var/www/pgaweb
 BRANCH=main
+# The same virtualenv load-docs.sh and update-docs.sh use.
+VENV=/usr/share/python3/pginfra-virtualenv-django52-py3
 LOCK=/tmp/pgaweb-deploy.lock
 
 # `su -` gives a login environment, which is where npm may have been put on
@@ -75,15 +79,19 @@ fi
 
 npm run build
 
-# Neither of these is done here, because how the site's Python environment and
-# database are managed is not something this script should guess at; but they
-# must not pass unnoticed either. The ::warning:: prefix makes GitHub Actions
-# show them on the run's summary page.
+# Run unconditionally: with nothing pending it is a no-op, and that is simpler
+# than deciding from the diff, which would miss a migration left unapplied by
+# an earlier failed deployment. It runs before the restart, so the new code
+# never serves against the old schema; each migration is a transaction on
+# PostgreSQL, so one that fails rolls back and stops the deployment here,
+# with the old code still running.
+"${VENV}/bin/python" manage.py migrate --noinput
+
+# The virtualenv is a system package, so the Python dependencies are not this
+# script's to install, but a change to them must not pass unnoticed either.
+# The ::warning:: prefix makes GitHub Actions show it on the run's summary.
 if changed requirements.txt; then
-    echo "::warning::requirements.txt changed in this deployment; the Python packages were not updated."
-fi
-if changed '*/migrations/*'; then
-    echo "::warning::Migrations changed in this deployment; they were not applied."
+    echo "::warning::requirements.txt changed in this deployment; the virtualenv was not updated."
 fi
 
 # Allowed by exactly one line in /etc/sudoers.d/pgaweb-deploy.

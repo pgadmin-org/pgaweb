@@ -37,8 +37,11 @@ docs which are subsequently loaded into the website database as the 'dev' docs.
 This script deploys the main branch to the live site, and is the only thing the Deploy workflow
 (`.github/workflows/deploy.yml`) can run. Unlike the scripts above it runs as the *pgaweb* user, because that user owns
 the checkout. It fast-forwards `/var/www/pgaweb` to `origin/main`, runs `npm ci` if the lock file changed, builds the
-front end and restarts uWSGI and Varnish. It does not install Python packages or apply migrations; if a deployment
-includes either, it raises a warning on the workflow run so they can be done by hand.
+front end, applies any pending migrations and restarts uWSGI and Varnish. It does not update the virtualenv, which is a
+system package; if `requirements.txt` changes, it raises a warning on the workflow run.
+
+The migrations run as *pgaweb* with the site's own database settings, so that role must be able to alter the site's
+tables, which it needs to own.
 
 The installed copy lives outside the checkout, so that a commit cannot change the steps that deploy it. To install or
 update it, as root on the web server:
