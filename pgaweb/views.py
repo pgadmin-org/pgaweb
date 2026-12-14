@@ -14,6 +14,7 @@ from django.template.exceptions import TemplateDoesNotExist
 import glob
 import os
 import ast
+import re
 from babel.messages.pofile import read_po
 
 from pgaweb import settings
@@ -123,8 +124,11 @@ def translation_status():
                 catalog['revised'] = c.revision_date.strftime('%Y-%m-%d')
             except AttributeError:
                 catalog['revised'] = 'Unknown'
+            # Drop email addresses and any bracketed nickname or address,
+            # e.g. 'Jane Doe <jane@example.com>' or 'Jane Doe (jdoe)'
+            translator = re.sub(r'\s*[(<][^)>]*[)>]', '', c.last_translator)
             catalog['translator'] = ' '.join(
-                i for i in c.last_translator.split() if '@' not in i)
+                i for i in translator.split() if '@' not in i)
             catalog['total_messages'] = len(c)
             catalog['total_messages_pct'] = \
                 100 / total_messages * catalog['total_messages']
