@@ -31,3 +31,42 @@ purges the entire Varnish cache that sits in front of Nginx.
 This script is run from cron on the web server, twice an hour, as the *pgaupload* user, and is not part of the release
 process. It updates the git checkout of pgAdmin at /var/www/pgaweb/static/docs/pgadmin4-dev, and then rebuilds the HTML
 docs which are subsequently loaded into the website database as the 'dev' docs.
+
+## deploy-site.sh
+
+This script deploys the main branch to the live site, and is the only thing the Deploy workflow
+(`.github/workflows/deploy.yml`) can run. Unlike the scripts above it runs as the *pgaweb* user, because that user owns
+the checkout. It fast-forwards `/var/www/pgaweb` to `origin/main`, runs `npm ci` if the lock file changed, builds the
+front end and restarts uWSGI and Varnish. It does not install Python packages or apply migrations; if a deployment
+includes either, it raises a warning on the workflow run so they can be done by hand.
+
+The installed copy lives outside the checkout, so that a commit cannot change the steps that deploy it. To install or
+update it, as root on the web server:
+
+```sh
+install -m 755 /var/www/pgaweb/tools/deploy-site.sh /usr/local/sbin/pgaweb-deploy
+```
+
+The restart needs root, so the *pgaweb* user is allowed that one command and nothing else, in
+`/etc/sudoers.d/pgaweb-deploy` (edit with `visudo -f`):
+
+```
+pgaweb ALL=(root) NOPASSWD: /usr/bin/systemctl restart uwsgi varnishd
+```
+
+The workflow uses its own key pair rather than the publishing key, so that each key does one thing. Generate it on the
+publishing runner, as the runner's user, with no passphrase, at `~/.ssh/pgaweb-deploy` (or set the `DEPLOY_SSH_KEY`
+repository variable to wherever it is), and add the public half to `~pgaweb/.ssh/authorized_keys`:
+
+```
+restrict,command="/usr/local/sbin/pgaweb-deploy" ssh-ed25519 <...DEPLOY-KEY...> pgaweb-deploy@runner
+```
+
+In the repository settings:
+
+* set the `DEPLOY_SSH_TARGET` variable to `pgaweb@<web server>`;
+* create the `website` environment, with a required reviewer and deployment branches limited to `main`;
+* allow the repository to use the runner group that holds the `publish` runner, limited to
+  `pgadmin-org/pgaweb/.github/workflows/deploy.yml@refs/heads/main`.
+
+The runner checks the web server's host key strictly, so its `known_hosts` must already hold it.

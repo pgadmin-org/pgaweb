@@ -1,0 +1,59 @@
+# Deploy the main branch to the live site.
+#
+# The work happens on the web server, in tools/deploy-site.sh, which is the
+# forced command for the key this uses: the workflow cannot choose what runs
+# there, only ask for it to run. It deploys whatever is on origin/main at the
+# time, so dispatch it after the Build workflow has passed on main.
+#
+# Who can run it is controlled in three places, none of them in this file:
+#
+#   * workflow_dispatch needs write access to the repository;
+#   * the 'website' environment should require a reviewer and allow only the
+#     main branch, so a dispatch waits for approval;
+#   * the runner group holding the publishing runner should allow only this
+#     workflow on main, because the key is a file on the runner rather than an
+#     environment secret, and so is readable by any job that lands there,
+#     including one from a pull request that adds its own workflow.
+
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: 'deploy-website'
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # Belt and braces with the environment's branch rule.
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, publish]
+    environment: website
+
+    steps:
+      - name: Deploy
+        env:
+          TARGET: ${{ vars.DEPLOY_SSH_TARGET }}
+          DEPLOY_KEY: ${{ vars.DEPLOY_SSH_KEY || '~/.ssh/pgaweb-deploy' }}
+        run: |
+          set -euo pipefail
+          [ -n "${TARGET}" ] || { echo "DEPLOY_SSH_TARGET is not set." >&2; exit 1; }
+
+          # Both values reach option positions in ssh, so a value beginning
+          # with a hyphen would be read as an option. Only an administrator
+          # can set a repository variable, so this is defence in depth, as in
+          # the pgadmin4 publishing workflows.
+          TARGET_RE='^[A-Za-z0-9][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9.-]*)?$'
+          printf '%s' "${TARGET}" | grep -Eq "${TARGET_RE}" || {
+              echo "DEPLOY_SSH_TARGET is not a [user@]host." >&2; exit 1; }
+
+          KEY="${DEPLOY_KEY/#\~/$HOME}"
+          printf '%s' "${KEY}" | grep -Eq '^/[A-Za-z0-9._/-]+$' || {
+              echo "DEPLOY_SSH_KEY is not a plain absolute path." >&2; exit 1; }
+
+          ssh -i "${KEY}" -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes -- "${TARGET}" deploy
