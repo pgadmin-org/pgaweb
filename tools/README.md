@@ -37,16 +37,19 @@ docs which are subsequently loaded into the website database as the 'dev' docs.
 This script deploys the main branch to the live site, and is the only thing the Deploy workflow
 (`.github/workflows/deploy.yml`) can run. Unlike the scripts above it runs as the *pgaweb* user, because that user owns
 the checkout. It fast-forwards `/var/www/pgaweb` to `origin/main`, runs `npm ci` if the lock file changed, builds the
-front end, applies any pending migrations and restarts uWSGI and Varnish. It does not update the virtualenv, which is a
-system package; if `requirements.txt` changes, it raises a warning on the workflow run.
+front end and applies any pending migrations. It restarts nothing: it touches `pgaweb/wsgi.py`, which the pginfra
+restarter watches, so that uWSGI is reloaded gracefully, and bans everything in the Varnish cache as `purge-cache.sh`
+does. It does not update the virtualenv, which is a system package; if `requirements.txt` changes, it raises a warning
+on the workflow run.
 
 The migrations run as *pgaweb* with the site's own database settings, so that role must be able to alter the site's
 tables, which it needs to own.
 
 ### Setting it up
 
-The installed copy of the script lives outside the checkout, so that a commit cannot change the steps that deploy it,
-and the workflow uses its own key pair rather than the publishing key, so that each key does one thing. In order:
+The installed copy of the script lives outside the checkout and is owned by root, because the build runs repository
+code as *pgaweb* and so must not be able to change the steps that deploy it, and the workflow uses its own key pair
+rather than the publishing key, so that each key does one thing. In order:
 
 1. On the web server, as root, install the script, and again whenever it changes:
 
@@ -54,11 +57,11 @@ and the workflow uses its own key pair rather than the publishing key, so that e
    install -m 755 /var/www/pgaweb/tools/deploy-site.sh /usr/local/sbin/pgaweb-deploy
    ```
 
-2. On the web server, allow the *pgaweb* user the restart, which needs root, and nothing else, in
+2. On the web server, allow the *pgaweb* user the cache ban, which needs root, and nothing else, in
    `/etc/sudoers.d/pgaweb-deploy` (edit with `visudo -f`):
 
    ```
-   pgaweb ALL=(root) NOPASSWD: /usr/bin/systemctl restart uwsgi varnish
+   pgaweb ALL=(root) NOPASSWD: /usr/bin/varnishadm ban req.url ~ .
    ```
 
 3. On the publishing runner, as the runner's user, generate the key pair with no passphrase:
